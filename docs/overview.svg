@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="460" viewBox="0 0 1200 460" role="img" aria-labelledby="title desc">
+<title id="title">Local Agent — un projet, une conversation</title><desc id="desc">Schéma de l’interface : sessions et configuration à gauche, choix du projet et conversation à droite. Illustration, pas une capture de l’application.</desc>
+<rect width="1200" height="460" rx="22" fill="#eef3fa"/>
+<rect x="28" y="28" width="1144" height="404" rx="16" fill="#ffffff" stroke="#dce5f1"/>
+<path d="M28 75H1172M276 75V432" stroke="#dce5f1"/>
+<g font-family="DejaVu Sans,Arial,sans-serif"><text x="52" y="58" fill="#273851" font-size="18" font-weight="700">Local Agent</text><text x="1014" y="56" fill="#75869d" font-size="11">DESKTOP / TAURI</text>
+<text x="51" y="113" fill="#273851" font-size="13" font-weight="700">Votre espace</text>
+<rect x="47" y="133" width="206" height="39" rx="9" fill="#e8f0fe"/><text x="62" y="157" fill="#3d7afc" font-size="12">Projet et conversations</text>
+<text x="54" y="211" fill="#75869d" font-size="11">MODÈLE</text><rect x="48" y="224" width="204" height="34" rx="7" fill="#f7f9fc" stroke="#e4e9f0"/><text x="61" y="246" fill="#62748b" font-size="12">Votre fournisseur</text>
+<text x="54" y="295" fill="#75869d" font-size="11">ACCÈS</text><rect x="48" y="308" width="204" height="34" rx="7" fill="#f7f9fc" stroke="#e4e9f0"/><text x="61" y="330" fill="#62748b" font-size="12">Demander avant d’agir</text>
+<text x="722" y="136" text-anchor="middle" fill="#3d7afc" font-size="11" letter-spacing="2">VOTRE PROJET. VOTRE ESPACE.</text>
+<text x="722" y="195" text-anchor="middle" fill="#273851" font-size="34" font-weight="700">Commencez par un dossier.</text>
+<text x="722" y="232" text-anchor="middle" fill="#75869d" font-size="15">Explorez le code, préparez un plan, examinez les actions.</text>
+<rect x="608" y="259" width="228" height="43" rx="10" fill="#3d7afc"/><text x="722" y="286" text-anchor="middle" fill="#fff" font-size="14">Choisir un projet</text>
+<rect x="356" y="340" width="732" height="58" rx="13" fill="#f7f9fc" stroke="#e4e9f0"/><text x="379" y="374" fill="#8b98aa" font-size="13">Une question sur ce projet…</text>
+<text x="722" y="420" text-anchor="middle" fill="#75869d" font-size="10">Hôte local · Fournisseur de votre choix · Actions examinables</text></g></svg>

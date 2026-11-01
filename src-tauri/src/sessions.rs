@@ -47,7 +47,10 @@ fn read_header(path: &Path) -> Option<SessionInfo> {
             .get("timestamp")
             .and_then(|v| v.as_str())
             .map(str::to_string),
-        cwd: value.get("cwd").and_then(|v| v.as_str()).map(str::to_string),
+        cwd: value
+            .get("cwd")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
         name: value
             .get("name")
             .and_then(|v| v.as_str())

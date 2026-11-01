@@ -43,10 +43,7 @@ impl UiBridge {
         let Some(id) = request.get("id").and_then(|v| v.as_str()) else {
             return;
         };
-        let method = request
-            .get("method")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let method = request.get("method").and_then(|v| v.as_str()).unwrap_or("");
         if !Self::is_dialog_method(method) {
             return;
         }
@@ -54,8 +51,7 @@ impl UiBridge {
             .get("timeout")
             .and_then(|v| v.as_u64())
             .map(|ms| Instant::now() + Duration::from_millis(ms));
-        self.open
-            .insert(id.to_string(), OpenDialog { deadline });
+        self.open.insert(id.to_string(), OpenDialog { deadline });
     }
 
     pub fn expire(&mut self) {

@@ -141,13 +141,7 @@ impl Sidecar {
         let secrets = load_secrets(&self.paths.secrets_file)?;
         let host_env = current_host_env();
         let _ = crate::config::seed_pi_home(&self.paths, &host_env);
-        let plan = match build_spawn_plan(
-            &self.paths,
-            &self.settings,
-            &secrets,
-            &host_env,
-            None,
-        ) {
+        let plan = match build_spawn_plan(&self.paths, &self.settings, &secrets, &host_env, None) {
             Ok(p) => p,
             Err(msg) => {
                 self.last_missing_pi = Some(msg.clone());
@@ -195,7 +189,10 @@ impl Sidecar {
         };
 
         let pid = child.id() as i32;
-        let stdin = child.stdin.take().ok_or_else(|| HostError::from("no stdin"))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| HostError::from("no stdin"))?;
         let stdout = child
             .stdout
             .take()
@@ -283,7 +280,11 @@ impl Sidecar {
                 self.stop_process();
                 let msg = format!("sidecar health check failed: {e}; stderr: {tail}");
                 self.last_crash = Some(msg.clone());
-                (self.sink)(HostEvent::process_msg(ProcessStatus::Crashed, None, msg.clone()));
+                (self.sink)(HostEvent::process_msg(
+                    ProcessStatus::Crashed,
+                    None,
+                    msg.clone(),
+                ));
                 (self.sink)(HostEvent::log("error", msg.clone()));
                 Err(HostError::from(msg))
             }
@@ -354,12 +355,7 @@ impl Sidecar {
     }
 
     pub fn is_streaming(&self) -> bool {
-        self.running
-            || self
-                .running_flag
-                .lock()
-                .map(|g| *g)
-                .unwrap_or(false)
+        self.running || self.running_flag.lock().map(|g| *g).unwrap_or(false)
     }
 
     pub fn take_oversize(&mut self) -> bool {
@@ -393,11 +389,7 @@ impl Sidecar {
             .lock()
             .map(|g| g.elapsed())
             .unwrap_or_else(|_| Duration::ZERO);
-        let already = self
-            .watchdog_emitted
-            .lock()
-            .map(|g| *g)
-            .unwrap_or(true);
+        let already = self.watchdog_emitted.lock().map(|g| *g).unwrap_or(true);
         if elapsed >= self.silence_timeout && !already {
             if let Ok(mut g) = self.watchdog_emitted.lock() {
                 *g = true;

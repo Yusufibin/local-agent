@@ -180,9 +180,10 @@ fn stop_and_respawn_does_not_replay_a_prompt() {
         .unwrap()
         .iter()
         .filter_map(|e| match e {
-            HostEvent::Rpc { event } => {
-                event.get("type").and_then(|v| v.as_str()).map(str::to_string)
-            }
+            HostEvent::Rpc { event } => event
+                .get("type")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
             _ => None,
         })
         .collect();

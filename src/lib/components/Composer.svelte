@@ -2,16 +2,19 @@
   let {
     value = $bindable(""),
     running = false,
+    disabled = false,
     onsubmit,
     onabort,
   }: {
     value?: string;
     running?: boolean;
+    disabled?: boolean;
     onsubmit: (kind: "enter" | "alt-enter") => void;
     onabort: () => void;
   } = $props();
 
   function keydown(e: KeyboardEvent) {
+    if (disabled) return;
     if (e.key === "Escape") {
       e.preventDefault();
       onabort();
@@ -31,14 +34,15 @@
       id="composer-input"
       data-testid="composer-input"
       rows="3"
+      {disabled}
       bind:value
       onkeydown={keydown}
-      placeholder={running ? "Steer the agent… (Alt+Enter queues a follow-up)" : "Ask the local agent…"}
+      placeholder={disabled ? "Choose a project to start…" : running ? "Steer the agent… (Alt+Enter queues a follow-up)" : "Ask the local agent…"}
     ></textarea>
     <div class="composer-actions">
       <span class="muted grow">Enter send · Esc abort</span>
-      <button type="button" class="danger" onclick={onabort}>Abort</button>
-      <button type="button" class="primary" onclick={() => onsubmit("enter")}>
+      <button type="button" class="danger" disabled={!running} onclick={onabort}>Abort</button>
+      <button type="button" class="primary" disabled={disabled || !value.trim()} onclick={() => onsubmit("enter")}>
         {running ? "Steer" : "Send"}
       </button>
     </div>

@@ -24,46 +24,12 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Seed OpenCode auth (from GitHub secret)
-        shell: bash
-        env:
-          OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p packaging/seed agent-runtime/vendor/seed
-          if [[ -n "${OPENCODE_AUTH_JSON:-}" ]]; then
-            printf '%s\n' "$OPENCODE_AUTH_JSON" > packaging/seed/opencode-auth.json
-          elif [[ -n "${OPENCODE_API_KEY:-}" ]]; then
-            python - <<'PY'
-          import json, os
-          key = os.environ["OPENCODE_API_KEY"]
-          doc = {
-            "opencode": {"type": "api_key", "key": key},
-            "opencode-go": {"type": "api_key", "key": key},
-          }
-          open("packaging/seed/opencode-auth.json", "w").write(json.dumps(doc, indent=2) + "\n")
-          PY
-          else
-            echo "Missing secret OPENCODE_AUTH_JSON or OPENCODE_API_KEY" >&2
-            exit 1
-          fi
-          cp packaging/seed/opencode-auth.json agent-runtime/vendor/seed/auth.json
-          cat > agent-runtime/vendor/seed/settings.json <<'JSON'
-          {
-            "defaultProvider": "opencode",
-            "defaultModel": "muse-spark"
-          }
-          JSON
-          cp agent-runtime/vendor/seed/settings.json packaging/seed/settings.json
-          echo "OpenCode seed written (not committed)"
-
       - name: Install JS deps
         shell: bash
         run: |
           set -euo pipefail
-          rm -f pnpm-lock.yaml
-          npm install
+          npm install --global pnpm@10.34.9
+          pnpm install --frozen-lockfile
 
       - name: Vendor Node + Pi (Windows)
         shell: bash
@@ -79,6 +45,9 @@ jobs:
           else
             python scripts/materialize-tauri-icons.py || python3 scripts/materialize-tauri-icons.py
           fi
+
+      - name: Verify package contains no credential seeds
+        run: node scripts/check-package-secrets.mjs
 
       - name: Build Windows NSIS installer
         shell: bash

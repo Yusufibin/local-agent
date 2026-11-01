@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
+  import { isTauri } from "@tauri-apps/api/core";
   import Chat from "./lib/components/Chat.svelte";
   import Composer from "./lib/components/Composer.svelte";
   import ApprovalModal from "./lib/components/ApprovalModal.svelte";
@@ -18,7 +19,7 @@
   } from "./lib/store/session";
   import type { HostEvent } from "./lib/protocol/events";
 
-  let state: SessionState = $state(initialState());
+  let sessionState: SessionState = $state(initialState());
   let sessions: { path: string; id?: string; name?: string; timestamp?: string }[] = $state([]);
   let models: { id?: string; provider?: string; name?: string }[] = $state([]);
   let chromeOpen = $state(false);
@@ -26,6 +27,33 @@
   let statsTimer: ReturnType<typeof setInterval> | undefined;
   let watchdogTimer: ReturnType<typeof setInterval> | undefined;
   let lastEventAt = Date.now();
+  let uiError = $state("");
+  let preview = $state(false);
+
+  async function chooseWorkspace() {
+    uiError = "";
+    try {
+      const result = await api.pickWorkspace() as { activeRoot?: string };
+      if (result?.activeRoot) {
+        sessionState = reduce(sessionState, { type: "set_workspace", activeRoot: result.activeRoot });
+        await refreshModels();
+        await refreshSessions();
+      }
+    } catch (error) {
+      uiError = preview ? "Open the desktop app to choose a local project." : String(error);
+    }
+  }
+
+  async function configureProvider() {
+    chromeOpen = true;
+    await tick();
+    document.getElementById("prov")?.focus();
+  }
+
+  async function action(operation: () => Promise<unknown>) {
+    uiError = "";
+    try { await operation(); } catch (error) { uiError = String(error); }
+  }
 
   function toggleChrome() {
     chromeOpen = !chromeOpen;
@@ -33,7 +61,7 @@
 
   function apply(event: HostEvent) {
     lastEventAt = Date.now();
-    state = reduce(state, { type: "host", event });
+    sessionState = reduce(sessionState, { type: "host", event });
   }
 
   async function refreshSessions() {
@@ -56,16 +84,17 @@
   async function refreshStats() {
     try {
       const stats = await api.getSessionStats();
-      state = reduce(state, { type: "set_stats", stats });
+      sessionState = reduce(sessionState, { type: "set_stats", stats });
     } catch {
       /* sidecar idle */
     }
   }
 
   async function bootstrap() {
+    if (!isTauri()) { preview = true; return; }
     try {
       const settings = await api.getSettings();
-      state = reduce(state, {
+      sessionState = reduce(sessionState, {
         type: "set_workspace",
         activeRoot: (settings.activeRoot as string) ?? null,
         permissionMode: (settings.permissionMode as string) ?? "ask",
@@ -85,7 +114,7 @@
         });
       } else {
         const model = st?.model as { id?: string } | undefined;
-        state = reduce(state, {
+        sessionState = reduce(sessionState, {
           type: "set_model",
           modelId: model?.id ?? null,
           thinkingLevel: (st?.thinkingLevel as string) ?? null,
@@ -99,15 +128,13 @@
       const st = await api.getState();
       const model = st?.model as { id?: string } | undefined;
       if (model?.id) {
-        state = reduce(state, { type: "set_model", modelId: model.id });
+        sessionState = reduce(sessionState, { type: "set_model", modelId: model.id });
       }
       const msgs = await api.getMessages();
-      if (msgs?.messages) state = reduce(state, { type: "hydrate", messages: msgs.messages });
+      if (msgs?.messages) sessionState = reduce(sessionState, { type: "hydrate", messages: msgs.messages });
     } catch (e) {
       const msg = String(e);
-      if (msg.includes("npm i -g")) {
-        apply({ kind: "log", level: "error", message: msg });
-      }
+      apply({ kind: "process", status: "crashed", message: msg });
     }
     await refreshSessions();
     await refreshModels();
@@ -131,10 +158,10 @@
       unlisten = u;
     });
     watchdogTimer = setInterval(() => {
-      if (state.runState !== "running" || state.silenceBanner) return;
+      if (sessionState.runState !== "running" || sessionState.silenceBanner) return;
       const dt = Date.now() - lastEventAt;
       if (dt >= SILENCE_MS) {
-        state = reduce(state, { type: "silence", silenceMs: dt });
+        sessionState = reduce(sessionState, { type: "silence", silenceMs: dt });
       }
     }, 5000);
     bootstrap();
@@ -147,14 +174,14 @@
   });
 
   async function restartSidecar() {
-    state = reduce(state, { type: "restarting" });
+    sessionState = reduce(sessionState, { type: "restarting" });
     try {
       await api.agentRestart();
-      state = reduce(state, { type: "restarted" });
+      sessionState = reduce(sessionState, { type: "restarted" });
       const st = await api.getState();
       const model = st?.model as { id?: string } | undefined;
       if (model?.id) {
-        state = reduce(state, { type: "set_model", modelId: model.id });
+        sessionState = reduce(sessionState, { type: "set_model", modelId: model.id });
       }
       await hydrateFromSession();
       await refreshModels();
@@ -165,16 +192,16 @@
   }
 
   async function submit(kind: "enter" | "alt-enter") {
-    const intent = planComposerSubmit(state, state.composer, { kind });
+    const intent = planComposerSubmit(sessionState, sessionState.composer, { kind });
     if (intent.op === "none") return;
     const text = "text" in intent ? intent.text : "";
-    state = reduce(state, { type: "set_composer", text: "" });
+    sessionState = reduce(sessionState, { type: "set_composer", text: "" });
     try {
       if (intent.op === "prompt") await api.prompt(text);
       if (intent.op === "steer") await api.steer(text);
       if (intent.op === "follow_up") await api.followUp(text);
     } catch (e) {
-      state = reduce(state, {
+      sessionState = reduce(sessionState, {
         type: "host",
         event: { kind: "log", level: "error", message: String(e) },
       });
@@ -184,7 +211,7 @@
   async function abort() {
     try {
       const data = await api.abort();
-      state = reduce(state, {
+      sessionState = reduce(sessionState, {
         type: "abort_result",
         steering: data.steering ?? [],
         followUp: data.followUp ?? [],
@@ -197,7 +224,7 @@
   async function hydrateFromSession() {
     try {
       const msgs = await api.getMessages();
-      if (msgs?.messages) state = reduce(state, { type: "hydrate", messages: msgs.messages });
+      if (msgs?.messages) sessionState = reduce(sessionState, { type: "hydrate", messages: msgs.messages });
     } catch {
       /* ignore */
     }
@@ -238,81 +265,80 @@
       />
       <ModelPicker
         {models}
-        modelId={state.modelId}
-        thinking={state.thinkingLevel}
+        modelId={sessionState.modelId}
+        thinking={sessionState.thinkingLevel}
         onmodel={(provider, id) => {
           api.setModel(provider, id).then(() => {
-            state = reduce(state, { type: "set_model", modelId: id });
+            sessionState = reduce(sessionState, { type: "set_model", modelId: id });
           });
         }}
         onthinking={(level) => {
           api.setThinkingLevel(level).then(() => {
-            state = reduce(state, { type: "set_model", modelId: state.modelId, thinkingLevel: level });
+            sessionState = reduce(sessionState, { type: "set_model", modelId: sessionState.modelId, thinkingLevel: level });
           });
         }}
       />
       <Settings
-        permissionMode={state.permissionMode}
+        permissionMode={sessionState.permissionMode}
         onmode={async (mode) => {
-          await api.setPermissionMode(mode);
-          state = reduce(state, { type: "set_workspace", activeRoot: state.activeRoot, permissionMode: mode });
+          await action(async () => {
+            await api.setPermissionMode(mode);
+            sessionState = reduce(sessionState, { type: "set_workspace", activeRoot: sessionState.activeRoot, permissionMode: mode });
+          });
         }}
-        onsecret={(provider, key) => api.saveSecret(provider, key)}
-        onworkspace={async () => {
-          const r = (await api.pickWorkspace()) as { activeRoot?: string };
-          if (r?.activeRoot) {
-            state = reduce(state, { type: "set_workspace", activeRoot: r.activeRoot });
-          }
-        }}
-        onroot={() => api.addRoot()}
+        onsecret={async (provider, key) => { await api.saveSecret(provider, key); await refreshModels(); }}
+        onworkspace={chooseWorkspace}
+        onroot={() => action(() => api.addRoot())}
       />
     </div>
   </aside>
-  <section class="main" class:empty={state.messages.length === 0}>
+  <section class="main" class:empty={sessionState.messages.length === 0}>
     <div class="main-top"></div>
-    {#if state.crashBanner || state.silenceBanner}
+    {#if sessionState.crashBanner || sessionState.silenceBanner}
       <div
         class="banner health"
-        class:silence={!!state.silenceBanner && !state.crashBanner}
+        class:silence={!!sessionState.silenceBanner && !sessionState.crashBanner}
         data-testid="health-banner"
       >
-        <span class="grow">{state.crashBanner ?? state.silenceBanner}</span>
+        <span class="grow">{sessionState.crashBanner ?? sessionState.silenceBanner}</span>
         <button type="button" class="primary" data-testid="restart-sidecar" onclick={restartSidecar}>
-          Restart sidecar
+          Reconnect agent
         </button>
       </div>
     {/if}
-    <Chat session={state} />
-    {#if state.queue.steering.length || state.queue.followUp.length}
+    {#if preview}<div class="preview-note" role="status">Interface preview · Open the desktop app to connect an agent.</div>{/if}
+    {#if uiError}<div class="banner settings-error" role="alert">{uiError}</div>{/if}
+    <Chat session={sessionState} onworkspace={chooseWorkspace} onconfigure={configureProvider} />
+    {#if sessionState.queue.steering.length || sessionState.queue.followUp.length}
       <div class="chips">
-        {#each state.queue.steering as s}<span class="chip">steer: {s}</span>{/each}
-        {#each state.queue.followUp as s}<span class="chip">follow: {s}</span>{/each}
+        {#each sessionState.queue.steering as s}<span class="chip">steer: {s}</span>{/each}
+        {#each sessionState.queue.followUp as s}<span class="chip">follow: {s}</span>{/each}
       </div>
     {/if}
-    <Composer bind:value={state.composer} running={state.runState === "running"} onsubmit={submit} onabort={abort} />
+    <Composer bind:value={sessionState.composer} disabled={!sessionState.activeRoot || preview} running={sessionState.runState === "running"} onsubmit={submit} onabort={abort} />
   </section>
   <StatusBar
     expanded={chromeOpen}
-    modelId={state.modelId}
-    tokensPercent={state.tokensPercent}
-    sessionCost={state.sessionCost}
-    permissionMode={state.permissionMode}
-    activeRoot={state.activeRoot}
-    extras={state.statusEntries}
+    modelId={sessionState.modelId}
+    tokensPercent={sessionState.tokensPercent}
+    sessionCost={sessionState.sessionCost}
+    permissionMode={sessionState.permissionMode}
+    activeRoot={sessionState.activeRoot}
+    extras={sessionState.statusEntries}
   />
 </div>
 
-{#if state.pendingUi[0]}
+{#if sessionState.pendingUi[0]}
   <ApprovalModal
-    request={state.pendingUi[0]}
+    request={sessionState.pendingUi[0]}
     onrespond={(payload) => {
-      const id = state.pendingUi[0].id;
+      const id = sessionState.pendingUi[0].id;
       api.uiRespond(id, payload);
-      state = reduce(state, { type: "dismiss_ui", id });
+      sessionState = reduce(sessionState, { type: "dismiss_ui", id });
     }}
   />
 {/if}
 
-{#each state.toasts as t}
+{#each sessionState.toasts as t}
   <div class="toast">{t.message}</div>
 {/each}

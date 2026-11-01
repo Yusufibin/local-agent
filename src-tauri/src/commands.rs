@@ -1,6 +1,4 @@
-use crate::config::{
-    load_secrets, provider_to_env_key, save_secrets, save_settings, Settings,
-};
+use crate::config::{load_secrets, provider_to_env_key, save_secrets, save_settings, Settings};
 use crate::error::HostResult;
 use crate::events::HostEvent;
 use crate::logs::HostLogger;
@@ -83,8 +81,7 @@ fn pick_folder_blocking(app: &AppHandle) -> Option<PathBuf> {
     if let Some(w) = app.get_webview_window("main") {
         dlg = dlg.set_parent(&w);
     }
-    dlg.blocking_pick_folder()
-        .and_then(|p| p.into_path().ok())
+    dlg.blocking_pick_folder().and_then(|p| p.into_path().ok())
 }
 
 fn send_rpc(state: &AppState, command: &str, body: Value) -> HostResult<crate::rpc::RpcResponse> {
@@ -131,7 +128,9 @@ pub fn prompt(
     if let Some(behavior) = behavior {
         body["streamingBehavior"] = json!(behavior);
     }
-    let resp = rpc.send_command("prompt", body).map_err(crate::error::HostError::from)?;
+    let resp = rpc
+        .send_command("prompt", body)
+        .map_err(crate::error::HostError::from)?;
     Ok(json!({
         "success": resp.success,
         "error": resp.error,
@@ -282,11 +281,14 @@ pub async fn pick_workspace(app: AppHandle, state: State<'_, AppState>) -> HostR
 
 #[tauri::command]
 pub fn save_secret(state: State<AppState>, provider: String, key: String) -> HostResult<Value> {
+    if provider.trim().is_empty() || key.trim().is_empty() || key.contains(['\r', '\n']) {
+        return Err("A provider and non-empty API key without newlines are required.".into());
+    }
     let mut sc = lock_sidecar(&state)?;
     let mut secrets = load_secrets(&sc.paths.secrets_file)?;
     secrets.insert(provider_to_env_key(&provider), key.clone());
     save_secrets(&sc.paths.secrets_file, &secrets)?;
-    let _ = crate::config::upsert_pi_auth_key(&sc.paths.pi_agent_dir, &provider, &key);
+    crate::config::upsert_pi_auth_key(&sc.paths.pi_agent_dir, &provider, &key)?;
     if sc.settings.active_root.is_some() {
         let st = sc.restart()?;
         return Ok(st);

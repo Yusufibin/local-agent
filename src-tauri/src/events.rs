@@ -12,7 +12,9 @@ pub enum ProcessStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HostEvent {
-    Rpc { event: Value },
+    Rpc {
+        event: Value,
+    },
     Process {
         status: ProcessStatus,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -20,7 +22,9 @@ pub enum HostEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
-    UiRequest { request: Value },
+    UiRequest {
+        request: Value,
+    },
     Log {
         level: String,
         message: String,

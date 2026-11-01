@@ -117,16 +117,7 @@ pub fn ensure_main_window(app: &AppHandle, user_closing: bool) {
                 .ok()
                 .map(|p| (Some(p.x), Some(p.y)))
                 .unwrap_or((None, None));
-            classify_window(
-                true,
-                user_closing,
-                visible,
-                minimized,
-                width,
-                height,
-                x,
-                y,
-            )
+            classify_window(true, user_closing, visible, minimized, width, height, x, y)
         }
     };
     match action {
@@ -156,7 +147,16 @@ mod tests {
     #[test]
     fn user_closing_never_restores() {
         assert_eq!(
-            classify_window(false, true, Some(false), Some(false), Some(10), Some(10), Some(0), Some(0)),
+            classify_window(
+                false,
+                true,
+                Some(false),
+                Some(false),
+                Some(10),
+                Some(10),
+                Some(0),
+                Some(0)
+            ),
             RestoreAction::None
         );
     }
@@ -172,7 +172,16 @@ mod tests {
     #[test]
     fn minimized_is_left_alone() {
         assert_eq!(
-            classify_window(true, false, Some(false), Some(true), Some(1100), Some(720), Some(80), Some(80)),
+            classify_window(
+                true,
+                false,
+                Some(false),
+                Some(true),
+                Some(1100),
+                Some(720),
+                Some(80),
+                Some(80)
+            ),
             RestoreAction::None
         );
     }
@@ -180,7 +189,16 @@ mod tests {
     #[test]
     fn unmapped_not_minimized_is_shown() {
         assert_eq!(
-            classify_window(true, false, Some(false), Some(false), Some(1100), Some(720), Some(80), Some(80)),
+            classify_window(
+                true,
+                false,
+                Some(false),
+                Some(false),
+                Some(1100),
+                Some(720),
+                Some(80),
+                Some(80)
+            ),
             RestoreAction::Show
         );
     }
@@ -188,7 +206,16 @@ mod tests {
     #[test]
     fn linux_unknown_minimized_does_not_steal_focus() {
         assert_eq!(
-            classify_window(true, false, Some(false), None, Some(1100), Some(720), Some(80), Some(80)),
+            classify_window(
+                true,
+                false,
+                Some(false),
+                None,
+                Some(1100),
+                Some(720),
+                Some(80),
+                Some(80)
+            ),
             RestoreAction::None
         );
     }
@@ -196,11 +223,29 @@ mod tests {
     #[test]
     fn tiny_or_offscreen_resets_geometry() {
         assert_eq!(
-            classify_window(true, false, Some(true), Some(false), Some(0), Some(0), Some(10), Some(10)),
+            classify_window(
+                true,
+                false,
+                Some(true),
+                Some(false),
+                Some(0),
+                Some(0),
+                Some(10),
+                Some(10)
+            ),
             RestoreAction::ResetGeometry
         );
         assert_eq!(
-            classify_window(true, false, Some(true), Some(false), Some(1100), Some(720), Some(-50_000), Some(10)),
+            classify_window(
+                true,
+                false,
+                Some(true),
+                Some(false),
+                Some(1100),
+                Some(720),
+                Some(-50_000),
+                Some(10)
+            ),
             RestoreAction::ResetGeometry
         );
     }
@@ -208,7 +253,16 @@ mod tests {
     #[test]
     fn healthy_visible_window_is_idle() {
         assert_eq!(
-            classify_window(true, false, Some(true), Some(false), Some(1100), Some(720), Some(80), Some(80)),
+            classify_window(
+                true,
+                false,
+                Some(true),
+                Some(false),
+                Some(1100),
+                Some(720),
+                Some(80),
+                Some(80)
+            ),
             RestoreAction::None
         );
     }

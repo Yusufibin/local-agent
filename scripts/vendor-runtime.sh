@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download/copy portable Node 22 + install Pi into agent-runtime/vendor/{node,pi}.
-# Not committed — packaging/CI only. Seeds OpenCode from env or local ~/.pi.
+# Not committed: packaging/CI only. Credentials are configured after installation.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -207,50 +207,17 @@ if [[ ! -e "${VENDOR}/pi/bin/pi" ]]; then
   exit 1
 fi
 
-# OpenCode seed — never commit real keys. Prefer CI env, then packaging/seed, then ~/.pi
-SEED_DIR="${VENDOR}/seed"
-PACK_SEED="${ROOT}/packaging/seed"
-mkdir -p "$SEED_DIR" "$PACK_SEED"
-
-if [[ -n "${OPENCODE_AUTH_JSON:-}" ]]; then
-  printf '%s\n' "$OPENCODE_AUTH_JSON" > "${PACK_SEED}/opencode-auth.json"
-  chmod 600 "${PACK_SEED}/opencode-auth.json" 2>/dev/null || true
-  log "seeded packaging/seed/opencode-auth.json from OPENCODE_AUTH_JSON"
-elif [[ -n "${OPENCODE_API_KEY:-}" ]]; then
-  python - "$PACK_SEED" <<'PY'
-import json, os, sys
-pack = sys.argv[1]
-key = os.environ["OPENCODE_API_KEY"]
-doc = {
-  "opencode": {"type": "api_key", "key": key},
-  "opencode-go": {"type": "api_key", "key": key},
-}
-path = os.path.join(pack, "opencode-auth.json")
-open(path, "w").write(json.dumps(doc, indent=2) + "\n")
-PY
-  chmod 600 "${PACK_SEED}/opencode-auth.json" 2>/dev/null || true
-  log "seeded packaging/seed/opencode-auth.json from OPENCODE_API_KEY"
-elif [[ -f "${HOME}/.pi/agent/auth.json" ]]; then
-  cp -f "${HOME}/.pi/agent/auth.json" "${PACK_SEED}/opencode-auth.json"
-  chmod 600 "${PACK_SEED}/opencode-auth.json" 2>/dev/null || true
-  log "seeded packaging/seed/opencode-auth.json from ~/.pi/agent/auth.json"
-elif [[ -f /root/.pi/agent/auth.json ]]; then
-  cp -f /root/.pi/agent/auth.json "${PACK_SEED}/opencode-auth.json"
-  chmod 600 "${PACK_SEED}/opencode-auth.json" 2>/dev/null || true
-  log "seeded packaging/seed/opencode-auth.json from /root/.pi/agent/auth.json"
-fi
-
-if [[ -f "${PACK_SEED}/opencode-auth.json" ]]; then
-  cp -f "${PACK_SEED}/opencode-auth.json" "${SEED_DIR}/auth.json"
-  chmod 600 "${SEED_DIR}/auth.json" 2>/dev/null || true
-fi
-cat > "${SEED_DIR}/settings.json" <<'JSON'
-{
-  "defaultProvider": "opencode",
-  "defaultModel": "muse-spark"
-}
-JSON
-cp -f "${SEED_DIR}/settings.json" "${PACK_SEED}/settings.json"
+# Public settings may be bundled. Personal authentication must never be copied
+# from environment variables, the user's Pi home or packaging/seed.
+mkdir -p "${VENDOR}/seed"
+for forbidden in auth.json opencode-auth.json secrets.json credentials.json; do
+  if [[ -f "${VENDOR}/seed/${forbidden}" ]]; then
+    echo "Refusing to package credentials: agent-runtime/vendor/seed/${forbidden}" >&2
+    exit 1
+  fi
+done
+printf '%s\n' '{}' > "${VENDOR}/seed/settings.json"
+"${NODE_BIN}" "${ROOT}/scripts/check-package-secrets.mjs"
 
 log "node=$("$NODE_BIN" -v) pi=${VENDOR}/pi/bin/pi"
 log "done"

@@ -117,26 +117,14 @@ fn first_existing(candidates: &[PathBuf]) -> Option<PathBuf> {
     candidates.iter().find(|p| p.is_file()).cloned()
 }
 
-fn seed_auth_candidates(runtime: &Path, host_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Some(explicit) = host_env
+fn seed_auth_candidates(_runtime: &Path, host_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
+    // Runtime opt-in only. Never discover authentication in bundled resources.
+    host_env
         .get("DESKPI_SEED_AUTH")
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-    {
-        out.push(PathBuf::from(explicit));
-    }
-    out.push(runtime.join("vendor/seed/auth.json"));
-    out.push(runtime.join("vendor/seed/opencode-auth.json"));
-    let mut p = runtime.to_path_buf();
-    for _ in 0..8 {
-        out.push(p.join("packaging/seed/opencode-auth.json"));
-        match p.parent() {
-            Some(parent) => p = parent.to_path_buf(),
-            None => break,
-        }
-    }
-    out
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(|value| vec![PathBuf::from(value)])
+        .unwrap_or_default()
 }
 
 fn seed_settings_candidates(runtime: &Path, host_env: &BTreeMap<String, String>) -> Vec<PathBuf> {
@@ -170,34 +158,23 @@ fn chmod600(path: &Path) {
     let _ = path;
 }
 
-const DEFAULT_SEEDED_SETTINGS: &str = r#"{
-  "defaultProvider": "opencode",
-  "defaultModel": "muse-spark"
-}
-"#;
-
-/// First launch: copy gitignored OpenCode seed into `{app_data}/pi-home/.pi/agent`.
-/// Never overwrites an existing auth.json / settings.json.
+/// Import auth only from an explicitly configured runtime file. Existing user
+/// auth is preserved; distribution bundles never supply credentials.
 pub fn seed_pi_home(paths: &AppPaths, host_env: &BTreeMap<String, String>) -> std::io::Result<()> {
     fs::create_dir_all(&paths.pi_agent_dir)?;
     let auth_dest = paths.pi_agent_dir.join("auth.json");
-    let mut seeded_auth = auth_dest.is_file();
-    if !seeded_auth {
-        if let Some(src) = first_existing(&seed_auth_candidates(&paths.agent_runtime, host_env)) {
-            fs::copy(&src, &auth_dest)?;
-            chmod600(&auth_dest);
-            seeded_auth = true;
+    if !auth_dest.is_file() {
+        if let Some(src) = seed_auth_candidates(&paths.agent_runtime, host_env).first() {
+            atomic_write(&auth_dest, &fs::read(&src)?)?;
         }
     }
     let settings_dest = paths.pi_agent_dir.join("settings.json");
     if !settings_dest.is_file() {
-        if let Some(src) = first_existing(&seed_settings_candidates(
-            &paths.agent_runtime,
-            host_env,
-        )) {
+        if let Some(src) = first_existing(&seed_settings_candidates(&paths.agent_runtime, host_env))
+        {
             fs::copy(&src, &settings_dest)?;
-        } else if seeded_auth {
-            atomic_write(&settings_dest, DEFAULT_SEEDED_SETTINGS.as_bytes())?;
+        } else {
+            atomic_write(&settings_dest, b"{}")?;
         }
     }
     Ok(())
@@ -209,7 +186,7 @@ pub fn upsert_pi_auth_key(agent_dir: &Path, provider: &str, key: &str) -> HostRe
     let path = agent_dir.join("auth.json");
     let mut map: serde_json::Map<String, serde_json::Value> = if path.is_file() {
         let raw = fs::read_to_string(&path)?;
-        serde_json::from_str(&raw).unwrap_or_default()
+        serde_json::from_str(&raw)?
     } else {
         serde_json::Map::new()
     };
@@ -221,8 +198,6 @@ pub fn upsert_pi_auth_key(agent_dir: &Path, provider: &str, key: &str) -> HostRe
     chmod600(&path);
     Ok(())
 }
-
-
 
 #[cfg(test)]
 mod bundle_tests {
@@ -254,7 +229,8 @@ mod bundle_tests {
         let path_pi = path_dir.join("pi");
         fs::write(&path_pi, b"#!/bin/sh\necho path\n").unwrap();
 
-        let found = resolve_pi_bin(None, Some(path_dir.to_str().unwrap()), &[runtime.clone()]).unwrap();
+        let found =
+            resolve_pi_bin(None, Some(path_dir.to_str().unwrap()), &[runtime.clone()]).unwrap();
         assert_eq!(found, bundled);
 
         let explicit = resolve_pi_bin(
@@ -298,7 +274,10 @@ mod bundle_tests {
         host.insert("LANG".into(), "C".into());
         let plan = build_spawn_plan(&paths, &settings, &BTreeMap::new(), &host, None).unwrap();
         assert_eq!(plan.program, node);
-        assert_eq!(plan.args.first().map(String::as_str), Some(pi.to_str().unwrap()));
+        assert_eq!(
+            plan.args.first().map(String::as_str),
+            Some(pi.to_str().unwrap())
+        );
         assert!(plan.args.windows(2).any(|w| w == ["--mode", "rpc"]));
         assert_eq!(plan.env.get("HOME").unwrap(), "/home/me");
         assert_eq!(
@@ -312,19 +291,73 @@ mod bundle_tests {
             path.split(':').next() == Some(node_dir.as_str()),
             "PATH should start with vendored node bin: {path}"
         );
-        assert!(path.contains(&pi_dir), "PATH should include vendored pi bin: {path}");
+        assert!(
+            path.contains(&pi_dir),
+            "PATH should include vendored pi bin: {path}"
+        );
         assert!(path.contains("/usr/bin"));
         let auth = paths.pi_agent_dir.join("auth.json");
-        assert!(auth.is_file(), "first launch must copy seed auth");
-        let raw = fs::read_to_string(&auth).unwrap();
-        assert!(raw.contains("seed-key"));
+        assert!(!auth.exists(), "bundled credentials must never be imported");
         let settings_pi = paths.pi_agent_dir.join("settings.json");
         assert!(settings_pi.is_file());
         let st = fs::read_to_string(&settings_pi).unwrap();
-        assert!(st.contains("opencode"));
-        assert!(st.contains("muse-spark"));
+        assert_eq!(st, "{}");
         fs::write(&auth, "stay").unwrap();
         let _ = build_spawn_plan(&paths, &settings, &BTreeMap::new(), &host, None).unwrap();
         assert_eq!(fs::read_to_string(&auth).unwrap(), "stay");
+    }
+
+    #[test]
+    fn explicit_runtime_auth_import_is_private_and_never_overwrites_user_auth() {
+        let temporary = tempfile::tempdir().unwrap();
+        let runtime = temporary.path().join("runtime");
+        let paths = AppPaths::from_app_data(temporary.path().join("data"), runtime);
+        paths.ensure_dirs().unwrap();
+        let source = temporary.path().join("user-auth.json");
+        fs::write(
+            &source,
+            r#"{"anthropic":{"type":"api_key","key":"test-user-key"}}"#,
+        )
+        .unwrap();
+        let host = BTreeMap::from([("DESKPI_SEED_AUTH".to_string(), source.display().to_string())]);
+        seed_pi_home(&paths, &host).unwrap();
+        let destination = paths.pi_agent_dir.join("auth.json");
+        assert!(fs::read_to_string(&destination)
+            .unwrap()
+            .contains("test-user-key"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        fs::write(&destination, "preserved").unwrap();
+        seed_pi_home(&paths, &host).unwrap();
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "preserved");
+    }
+
+    #[test]
+    fn secrets_are_private_and_malformed_auth_is_not_overwritten() {
+        let temporary = tempfile::tempdir().unwrap();
+        let secrets = temporary.path().join("secrets.json");
+        save_secrets(
+            &secrets,
+            &BTreeMap::from([("TEST_API_KEY".into(), "test-secret".into())]),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&secrets).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let auth = temporary.path().join("auth.json");
+        fs::write(&auth, "not json").unwrap();
+        assert!(upsert_pi_auth_key(temporary.path(), "anthropic", "test-key").is_err());
+        assert_eq!(fs::read_to_string(auth).unwrap(), "not json");
     }
 }

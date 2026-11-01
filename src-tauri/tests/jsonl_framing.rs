@@ -16,7 +16,11 @@ fn splits_on_lf_accepts_crlf_keeps_unicode_separators_buffers_partial_drops_over
     let mut framer = JsonlFramer::new();
     let payload = "{\"x\":\"hello\u{2028}mid\u{2029}world\"}\n";
     let frames = framer.push(payload.as_bytes());
-    assert_eq!(frames.len(), 1, "U+2028/U+2029 must not create a new record");
+    assert_eq!(
+        frames.len(),
+        1,
+        "U+2028/U+2029 must not create a new record"
+    );
     match &frames[0] {
         Frame::Record(r) => {
             let s = String::from_utf8(r.clone()).unwrap();

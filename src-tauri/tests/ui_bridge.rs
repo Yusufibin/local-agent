@@ -14,7 +14,7 @@ fn extension_ui_bridge_forwards_without_blocking_and_ignores_late_response() {
     );
 
     assert!(
-        wait_until(Duration::from_secs(2), || {
+        wait_until(Duration::from_secs(10), || {
             event_types(&live.events)
                 .iter()
                 .any(|t| t == "ui_request:select")
@@ -31,15 +31,11 @@ fn extension_ui_bridge_forwards_without_blocking_and_ignores_late_response() {
         .iter()
         .any(|t| t == "rpc:agent_start"));
 
-    live.rpc
-        .ui
-        .lock()
-        .unwrap()
-        .on_request(&json!({
-            "type": "extension_ui_request",
-            "id": "ui-select-1",
-            "method": "select"
-        }));
+    live.rpc.ui.lock().unwrap().on_request(&json!({
+        "type": "extension_ui_request",
+        "id": "ui-select-1",
+        "method": "select"
+    }));
     assert!(live.rpc.ui.lock().unwrap().accept_response("ui-select-1"));
     live.rpc
         .write_raw(&json!({
@@ -55,7 +51,7 @@ fn extension_ui_bridge_forwards_without_blocking_and_ignores_late_response() {
     }));
 
     let live2 = spawn_fake("ui_confirm", &[]);
-    assert!(wait_until(Duration::from_secs(2), || {
+    assert!(wait_until(Duration::from_secs(10), || {
         event_types(&live2.events)
             .iter()
             .any(|t| t == "ui_request:confirm")

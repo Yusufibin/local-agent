@@ -6,7 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 fn read_src(name: &str) -> String {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src").join(name);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join(name);
     fs::read_to_string(p).unwrap()
 }
 

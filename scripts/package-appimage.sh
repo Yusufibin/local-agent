@@ -22,6 +22,8 @@ if [[ ! -e "${ROOT}/agent-runtime/vendor/pi/bin/pi" ]]; then
   exit 1
 fi
 
+node "${ROOT}/scripts/check-package-secrets.mjs"
+
 echo "building AppImage (Tauri 2, identifier local.agent.desktop, vendor in agent-runtime)"
 pnpm tauri build --bundles appimage
 

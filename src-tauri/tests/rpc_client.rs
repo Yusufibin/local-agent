@@ -22,10 +22,7 @@ fn command_id_round_trip_unknown_id_ignored_timeout_and_prompt_ack() {
         .expect("get_state");
     assert_eq!(resp.success, Some(true));
     assert!(resp.id.is_some());
-    assert_eq!(
-        resp.data.as_ref().unwrap()["model"]["id"],
-        "fake-model"
-    );
+    assert_eq!(resp.data.as_ref().unwrap()["model"]["id"], "fake-model");
 
     let mut pending = PendingMap::new();
     let mut ui = UiBridge::new();
@@ -55,7 +52,10 @@ fn command_id_round_trip_unknown_id_ignored_timeout_and_prompt_ack() {
     assert!(err.contains("timeout"), "{err}");
 
     let started = Instant::now();
-    let ack = live.rpc.send_command("prompt", json!({"message": "hi"})).unwrap();
+    let ack = live
+        .rpc
+        .send_command("prompt", json!({"message": "hi"}))
+        .unwrap();
     let ack_elapsed = started.elapsed();
     assert_eq!(ack.success, Some(true));
     assert!(
@@ -74,7 +74,11 @@ fn goldens_produce_host_events() {
         move |e: HostEvent| events.lock().unwrap().push(e)
     };
 
-    for name in ["prompt.jsonl", "tool_call.jsonl", "extension_ui_request.jsonl"] {
+    for name in [
+        "prompt.jsonl",
+        "tool_call.jsonl",
+        "extension_ui_request.jsonl",
+    ] {
         for line in golden(name).lines().filter(|l| !l.is_empty()) {
             handle_stdout_record(line, &mut pending, &mut ui, &sink).unwrap();
         }
@@ -85,7 +89,10 @@ fn goldens_produce_host_events() {
         .iter()
         .map(|e| match e {
             HostEvent::Rpc { event } => {
-                format!("rpc:{}", event.get("type").and_then(|v| v.as_str()).unwrap())
+                format!(
+                    "rpc:{}",
+                    event.get("type").and_then(|v| v.as_str()).unwrap()
+                )
             }
             HostEvent::UiRequest { request } => format!(
                 "ui_request:{}",

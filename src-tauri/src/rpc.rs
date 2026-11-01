@@ -139,11 +139,7 @@ pub struct RpcSession {
 }
 
 impl RpcSession {
-    pub fn send_command(
-        &self,
-        command: &str,
-        body: Value,
-    ) -> Result<RpcResponse, String> {
+    pub fn send_command(&self, command: &str, body: Value) -> Result<RpcResponse, String> {
         let timeout = if command_uses_default_timeout(command) {
             Some(self.timeouts.default)
         } else {
@@ -306,7 +302,11 @@ mod tests {
             .unwrap()
             .iter()
             .map(|e| match e {
-                HostEvent::Rpc { event } => event.get("type").and_then(|v| v.as_str()).unwrap().to_string(),
+                HostEvent::Rpc { event } => event
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap()
+                    .to_string(),
                 HostEvent::Watchdog { .. } => "watchdog".into(),
                 _ => "other".into(),
             })

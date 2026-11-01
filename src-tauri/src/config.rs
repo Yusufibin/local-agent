@@ -19,12 +19,7 @@ pub const VENDOR_PI_REL: &str = "vendor/pi/bin/pi";
 pub const VENDOR_PI_CLI_REL: &str =
     "vendor/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js";
 
-pub const DEFAULT_DENY_READ_GLOBS: &[&str] = &[
-    "**/.env",
-    "**/.env.*",
-    "**/*id_rsa*",
-    "**/*.pem",
-];
+pub const DEFAULT_DENY_READ_GLOBS: &[&str] = &["**/.env", "**/.env.*", "**/*id_rsa*", "**/*.pem"];
 
 const ENV_PASSTHROUGH: &[&str] = &["HOME", "USER", "PATH", "LANG"];
 
@@ -235,10 +230,7 @@ pub fn resolve_agent_runtime(
             return Ok(c.canonicalize().unwrap_or(c));
         }
     }
-    Err(
-        "agent-runtime not found (set DESKPI_RUNTIME to the product runtime directory)"
-            .into(),
-    )
+    Err("agent-runtime not found (set DESKPI_RUNTIME to the product runtime directory)".into())
 }
 
 /// Dev convenience: if the Fred-Projet fixture exists under a checkout,
@@ -358,10 +350,7 @@ pub fn build_spawn_env(
         "DESKPI_WORKSPACE_FILE".into(),
         workspace_file.display().to_string(),
     );
-    env.insert(
-        "DESKPI_PERMISSION_MODE".into(),
-        permission_mode.to_string(),
-    );
+    env.insert("DESKPI_PERMISSION_MODE".into(), permission_mode.to_string());
     for (k, v) in secrets {
         if SECRET_ENV_KEYS.contains(&k.as_str()) || k.ends_with("_API_KEY") {
             env.insert(k.clone(), v.clone());
@@ -442,7 +431,12 @@ pub fn write_workspace_file(paths: &AppPaths, settings: &Settings) -> HostResult
             .clone()
             .ok_or_else(|| HostError::from("no active workspace root"))?,
     );
-    let mut roots: Vec<PathBuf> = settings.roots.iter().cloned().map(canonicalize_dir).collect();
+    let mut roots: Vec<PathBuf> = settings
+        .roots
+        .iter()
+        .cloned()
+        .map(canonicalize_dir)
+        .collect();
     if !roots.iter().any(|r| r == &active) {
         roots.insert(0, active.clone());
     }
@@ -460,9 +454,15 @@ pub fn write_workspace_file(paths: &AppPaths, settings: &Settings) -> HostResult
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(tmp, path)?;
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .filter(|value| !value.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
 
@@ -477,7 +477,8 @@ pub fn build_spawn_plan(
     host_env: &BTreeMap<String, String>,
     pi_bin_override: Option<&str>,
 ) -> Result<SpawnPlan, String> {
-    let _ = seed_pi_home(paths, host_env);
+    seed_pi_home(paths, host_env)
+        .map_err(|error| format!("Unable to initialize local agent settings: {error}"))?;
     let roots = vendor_roots(&paths.agent_runtime);
     let launch = resolve_pi_launch(
         pi_bin_override.or_else(|| host_env.get("PI_BIN").map(String::as_str)),
@@ -538,7 +539,9 @@ mod tests {
             false,
         );
         assert!(args.windows(2).any(|w| w == ["--mode", "rpc"]));
-        assert!(args.windows(2).any(|w| w == ["--session-dir", "/tmp/sessions"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--session-dir", "/tmp/sessions"]));
         let e_count = args.iter().filter(|a| *a == "-e").count();
         let skill_count = args.iter().filter(|a| *a == "--skill").count();
         assert_eq!(e_count, 3);
@@ -569,15 +572,15 @@ mod tests {
         fs::write(runtime.join("skills/trouver-dossier/SKILL.md"), "#").unwrap();
 
         let mut env = BTreeMap::new();
-        env.insert(
-            "DESKPI_RUNTIME".into(),
-            runtime.display().to_string(),
-        );
+        env.insert("DESKPI_RUNTIME".into(), runtime.display().to_string());
         let found = resolve_agent_runtime(None, &env, None, None).unwrap();
         assert_eq!(found, runtime.canonicalize().unwrap());
 
         let mut bad = BTreeMap::new();
-        bad.insert("DESKPI_RUNTIME".into(), tmp.path().join("nope").display().to_string());
+        bad.insert(
+            "DESKPI_RUNTIME".into(),
+            tmp.path().join("nope").display().to_string(),
+        );
         assert!(resolve_agent_runtime(None, &bad, None, None).is_err());
     }
 
@@ -620,15 +623,13 @@ mod tests {
         host.insert("PATH".into(), "/usr/bin".into());
         host.insert("LANG".into(), "C".into());
         host.insert("SECRET_STUFF".into(), "nope".into());
-        host.insert("ANTHROPIC_API_KEY".into(), "from-host-should-not-pass".into());
+        host.insert(
+            "ANTHROPIC_API_KEY".into(),
+            "from-host-should-not-pass".into(),
+        );
         let mut secrets = BTreeMap::new();
         secrets.insert("ANTHROPIC_API_KEY".into(), "sk-test".into());
-        let env = build_spawn_env(
-            &host,
-            &secrets,
-            Path::new("/tmp/workspace.json"),
-            "ask",
-        );
+        let env = build_spawn_env(&host, &secrets, Path::new("/tmp/workspace.json"), "ask");
         assert_eq!(env.get("TERM").unwrap(), "dumb");
         assert_eq!(env.get("NO_COLOR").unwrap(), "1");
         assert_eq!(env.get("DESKPI_PERMISSION_MODE").unwrap(), "ask");

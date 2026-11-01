@@ -3,7 +3,11 @@
   import { liveAssistantText, visibleMessages } from "../store/session";
   import Message from "./Message.svelte";
 
-  let { session }: { session: SessionState } = $props();
+  let { session, onworkspace, onconfigure }: {
+    session: SessionState;
+    onworkspace: () => unknown;
+    onconfigure: () => unknown;
+  } = $props();
   let extra = $state(0);
 
   function cardsFor(): ToolCard[] {
@@ -49,8 +53,19 @@
   {/each}
   {#if session.messages.length === 0}
     <div class="empty-hero">
-      <h1>Local Agent</h1>
-      <p class="muted">Pick a workspace, then send a prompt. LLM calls stay inside the Pi sidecar.</p>
+      <div class="hero-eyebrow">YOUR PROJECT. YOUR WORKSPACE.</div>
+      <h1>Start with a folder.</h1>
+      <p class="hero-description">Explore a codebase, plan a change, or build something new.<br />You choose the project and review the agent’s actions.</p>
+      <div class="onboarding-actions">
+        <button type="button" class="primary" onclick={onworkspace}>Choose a project</button>
+        <button type="button" onclick={onconfigure}>Configure provider</button>
+      </div>
+      <div class="setup-steps" aria-label="Getting started">
+        <span class:ready={!!session.activeRoot}>01 · {session.activeRoot ? "Project selected" : "Choose your project"}</span>
+        <span>02 · Add your provider key</span>
+        <span class:ready={!!session.modelId}>03 · {session.modelId ? "Model selected" : "Choose a model"}</span>
+      </div>
+      <p class="hero-privacy">Files are accessed locally. Model requests are sent to your chosen provider.</p>
     </div>
   {/if}
 </div>

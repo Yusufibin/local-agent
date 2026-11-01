@@ -74,12 +74,7 @@ fn spawn_args_env_and_pi_bin_override() {
     );
     assert_eq!(plan.env.get("HOME").unwrap(), "/home/me");
 
-    let env = build_spawn_env(
-        &host,
-        &secrets,
-        &paths.workspace_file,
-        "ask",
-    );
+    let env = build_spawn_env(&host, &secrets, &paths.workspace_file, "ask");
     assert_eq!(env.get("HOME").unwrap(), "/home/me");
 }
 
@@ -127,7 +122,10 @@ fn start_stop_restart_kills_process_group_and_changes_cwd() {
 
     let state_file = tmp.path().join("fake-state.json");
     let mut host = BTreeMap::new();
-    host.insert("HOME".into(), std::env::var("HOME").unwrap_or_else(|_| "/root".into()));
+    host.insert(
+        "HOME".into(),
+        std::env::var("HOME").unwrap_or_else(|_| "/root".into()),
+    );
     host.insert("USER".into(), "root".into());
     host.insert("PATH".into(), std::env::var("PATH").unwrap());
     host.insert("LANG".into(), "C".into());
@@ -140,10 +138,8 @@ fn start_stop_restart_kills_process_group_and_changes_cwd() {
         Some(common::fake_pi().to_str().unwrap()),
     )
     .unwrap();
-    plan.env.insert(
-        "DESKPI_FAKE_STATE".into(),
-        state_file.display().to_string(),
-    );
+    plan.env
+        .insert("DESKPI_FAKE_STATE".into(), state_file.display().to_string());
 
     sidecar.spawn_plan(plan.clone()).expect("spawn 1");
     let pid1 = sidecar.pgid.unwrap() as u32;
@@ -203,7 +199,10 @@ fn kill_group_reaps_bash_grandchild() {
         .and_then(|s| s.parse().ok());
     assert!(process_alive(pgid as u32), "bash leader must be alive");
     let g = grandchild.expect("bash must print grandchild pid");
-    assert!(process_alive(g), "grandchild sleep must be alive before kill");
+    assert!(
+        process_alive(g),
+        "grandchild sleep must be alive before kill"
+    );
     assert!(process_group_alive(pgid), "process group must be alive");
 
     kill_group(pgid, Duration::from_secs(2));

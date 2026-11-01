@@ -33,8 +33,16 @@ pub struct LiveSidecar {
     pub events: Arc<Mutex<Vec<HostEvent>>>,
 }
 
+impl Drop for LiveSidecar {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 pub fn spawn_fake(scenario: &str, extra_env: &[(&str, &str)]) -> LiveSidecar {
-    let mut cmd = Command::new(&fake_pi());
+    let mut cmd = Command::new("node");
+    cmd.arg(fake_pi());
     cmd.arg("--mode")
         .arg("rpc")
         .stdin(Stdio::piped())
@@ -58,9 +66,15 @@ pub fn spawn_fake(scenario: &str, extra_env: &[(&str, &str)]) -> LiveSidecar {
     let pending = Arc::new(Mutex::new(PendingMap::new()));
     let ui = Arc::new(Mutex::new(UiBridge::new()));
     let oversize = Arc::new(Mutex::new(false));
-    spawn_stdout_reader(stdout, pending.clone(), ui.clone(), oversize.clone(), move |e| {
-        ev2.lock().unwrap().push(e);
-    });
+    spawn_stdout_reader(
+        stdout,
+        pending.clone(),
+        ui.clone(),
+        oversize.clone(),
+        move |e| {
+            ev2.lock().unwrap().push(e);
+        },
+    );
     let rpc = RpcSession {
         stdin: Arc::new(Mutex::new(Box::new(stdin))),
         pending,
@@ -85,7 +99,10 @@ pub fn event_types(events: &Arc<Mutex<Vec<HostEvent>>>) -> Vec<String> {
             ),
             HostEvent::UiRequest { request } => format!(
                 "ui_request:{}",
-                request.get("method").and_then(|v| v.as_str()).unwrap_or("?")
+                request
+                    .get("method")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?")
             ),
             HostEvent::Process { status, .. } => format!("process:{status:?}"),
             HostEvent::Log { level, .. } => format!("log:{level}"),
