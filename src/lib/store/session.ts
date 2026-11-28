@@ -410,7 +410,13 @@ export function reduce(state: SessionState, action: Action): SessionState {
           raw: rec,
         };
       });
-      return { ...state, messages, partialByIndex: {}, currentMessageId: null };
+      return {
+        ...state,
+        messages,
+        toolCards: toolCardsFromHistory(messages),
+        partialByIndex: {},
+        currentMessageId: null,
+      };
     }
     case "abort_result": {
       const bits = [...action.steering, ...action.followUp].filter(Boolean);
@@ -492,5 +498,87 @@ export function liveAssistantText(state: SessionState): string {
   return Object.values(state.partialByIndex)
     .filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text")
     .map((b) => b.text)
+    .join("");
+}
+/** Tool results are shown inside their tool card, not as separate transcript entries. */
+export function isToolResultMessage(message: TranscriptMessage): boolean {
+  return message.role === "toolResult" || message.role === "tool";
+}
+
+/** Rebuild tool cards from a persisted transcript so they survive reloads and session switches. */
+export function toolCardsFromHistory(messages: TranscriptMessage[]): Record<string, ToolCard> {
+  const cards: Record<string, ToolCard> = {};
+  for (const m of messages) {
+    for (const b of m.content) {
+      if (b.type === "toolCall" && b.id) {
+        cards[b.id] = {
+          toolCallId: b.id,
+          toolName: b.name,
+          args: b.arguments,
+          body: "",
+          isError: false,
+          status: "done",
+        };
+      }
+    }
+    if (!isToolResultMessage(m)) continue;
+    const raw = (m.raw ?? {}) as Record<string, unknown>;
+    const id = String(raw.toolCallId ?? "");
+    if (!id) continue;
+    const parsed = toolBody(raw);
+    const prev = cards[id];
+    cards[id] = {
+      toolCallId: id,
+      toolName: String(raw.toolName ?? prev?.toolName ?? ""),
+      args: prev?.args,
+      body: parsed.body,
+      diff: parsed.diff,
+      patch: parsed.patch,
+      isError: Boolean(raw.isError),
+      status: "done",
+    };
+  }
+  return cards;
+}
+
+/**
+ * Assign each tool card to the assistant message whose toolCall block issued it.
+ * Cards that no message references (e.g. live events before message_end) fall back
+ * to the last visible message, preserving the previous behaviour.
+ */
+export function cardsByMessage(
+  state: Pick<SessionState, "messages" | "toolCards">,
+  visible: TranscriptMessage[],
+): Map<string, ToolCard[]> {
+  const out = new Map<string, ToolCard[]>();
+  const claimed = new Set<string>();
+  for (const m of state.messages) {
+    const cards: ToolCard[] = [];
+    for (const b of m.content) {
+      if (b.type !== "toolCall" || !b.id || claimed.has(b.id)) continue;
+      claimed.add(b.id);
+      cards.push(
+        state.toolCards[b.id] ?? {
+          toolCallId: b.id,
+          toolName: b.name,
+          args: b.arguments,
+          body: "",
+          isError: false,
+          status: "running",
+        },
+      );
+    }
+    if (cards.length) out.set(m.id, cards);
+  }
+  const orphans = Object.values(state.toolCards).filter((c) => !claimed.has(c.toolCallId));
+  const last = visible[visible.length - 1];
+  if (orphans.length && last) out.set(last.id, [...(out.get(last.id) ?? []), ...orphans]);
+  return out;
+}
+
+export function liveThinkingText(state: SessionState): string {
+  return Object.values(state.partialByIndex)
+    .filter((b): b is Extract<ContentBlock, { type: "thinking" }> => b.type === "thinking")
+    .map((b) => b.thinking)
     .join("");
 }

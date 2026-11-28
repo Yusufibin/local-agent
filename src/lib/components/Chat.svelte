@@ -1,6 +1,13 @@
 <script lang="ts">
-  import type { SessionState, ToolCard } from "../store/session";
-  import { liveAssistantText, visibleMessages } from "../store/session";
+  import { tick } from "svelte";
+  import type { SessionState } from "../store/session";
+  import {
+    cardsByMessage,
+    isToolResultMessage,
+    liveAssistantText,
+    liveThinkingText,
+    visibleMessages,
+  } from "../store/session";
   import Message from "./Message.svelte";
 
   let { session, onworkspace, onconfigure }: {
@@ -9,15 +16,40 @@
     onconfigure: () => unknown;
   } = $props();
   let extra = $state(0);
+  let scroller: HTMLDivElement | undefined = $state();
+  let pinned = $state(true);
 
-  function cardsFor(): ToolCard[] {
-    return Object.values(session.toolCards);
+  let conversation = $derived(session.messages.filter((m) => !isToolResultMessage(m)));
+  let windowed = $derived(visibleMessages(conversation, extra));
+  let cardMap = $derived(cardsByMessage(session, windowed.slice));
+  let running = $derived(session.runState === "running");
+  // Streaming deltas belong to the message being produced, or the newest one as a fallback.
+  let liveId = $derived(session.currentMessageId ?? windowed.slice[windowed.slice.length - 1]?.id ?? null);
+  let liveText = $derived(running ? liveAssistantText(session) : "");
+  let liveThinking = $derived(running ? liveThinkingText(session) : "");
+
+  function onscroll() {
+    if (!scroller) return;
+    pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
   }
 
-  let windowed = $derived(visibleMessages(session.messages, extra));
+  async function scrollToBottom(smooth = false) {
+    await tick();
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    pinned = true;
+  }
+
+  // Follow new output while the reader is at the bottom; never yank them back up-thread.
+  $effect(() => {
+    void session.messages.length;
+    void liveText.length;
+    void liveThinking.length;
+    void Object.keys(session.toolCards).length;
+    if (pinned) scrollToBottom();
+  });
 </script>
 
-<div class="transcript" data-testid="transcript">
+<div class="transcript" data-testid="transcript" bind:this={scroller} {onscroll}>
   {#each session.banners as b}
     <div class="banner">
       {#if b === "compaction"}Compacting context…
@@ -42,15 +74,20 @@
       Load earlier ({windowed.hidden} hidden)
     </button>
   {/if}
-  {#each windowed.slice as message, i}
+  {#each windowed.slice as message (message.id)}
     <Message
       {message}
-      extraText={i === windowed.slice.length - 1 && session.runState === "running"
-        ? liveAssistantText(session)
-        : ""}
-      cards={i === windowed.slice.length - 1 ? cardsFor() : []}
+      streaming={running && message.id === liveId && message.role === "assistant"}
+      liveText={message.id === liveId ? liveText : ""}
+      liveThinking={message.id === liveId ? liveThinking : ""}
+      cards={cardMap.get(message.id) ?? []}
     />
   {/each}
+  {#if !pinned && session.messages.length > 0}
+    <button type="button" class="jump-latest" data-testid="jump-latest" onclick={() => scrollToBottom(true)}>
+      ↓ Latest
+    </button>
+  {/if}
   {#if session.messages.length === 0}
     <div class="empty-hero">
       <div class="hero-eyebrow">YOUR PROJECT. YOUR WORKSPACE.</div>
