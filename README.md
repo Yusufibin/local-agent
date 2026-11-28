@@ -29,6 +29,8 @@ Les fichiers lus par l’agent peuvent donc être transmis au modèle dans le co
 
 - Accueil avec choix du projet et étapes de configuration.
 - Conversations enregistrées, sélection du modèle et suivi des outils.
+- Réponses rendues en Markdown (titres, listes, tableaux, code avec bouton de copie), sans HTML interprété.
+- Chaque appel d’outil s’affiche sous le message qui l’a lancé, avec diff coloré, et reste visible après rechargement de la session.
 - Demandes d’approbation pour les opérations sensibles.
 - Sauvegarde des clés avec confirmation de succès et message d’erreur en cas d’échec.
 - Redémarrage de l’agent après une panne, sans rejouer automatiquement le dernier message.
